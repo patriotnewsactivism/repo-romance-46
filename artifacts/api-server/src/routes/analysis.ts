@@ -9,6 +9,7 @@ import { defaultAiModel } from "../lib/ai-model-config";
 import { selectModelForTask, type AiTaskKind } from "../lib/ai-model-catalog";
 import { callAIJson } from "../lib/call-ai-json";
 import { runInBackground } from "../lib/background-tasks";
+import { runPostScanPipeline, type PostScanPipelineItem } from "../lib/post-scan-pipeline";
 import {
   callAI,
   classifyProviderFailure,
@@ -1795,6 +1796,34 @@ async function runAnalysisJob(ctx: AnalysisContext, analysisId: string): Promise
       })(),
       "analysis-investment-intelligence",
     );
+
+    // ── Step 7: Post-scan AI pipeline ────────────────────────────────────────
+    // Prompt Weaver → CodeForge-v2 → AI-Assist runs automatically on every
+    // completed scan, pinned to free OpenRouter models (never the scan's paid
+    // model). Detached from the analysis row, which is already complete; each
+    // stage persists into analyses.post_scan_pipeline as it finishes.
+    const pipelineItems: PostScanPipelineItem[] = rows
+      .filter((row) => row.repos.length > 0)
+      .map((row) => ({
+        repo: row.repos[0],
+        repos: row.repos,
+        kind: row.kind,
+        title: row.title,
+        pitch: row.pitch,
+        next_steps: row.next_steps,
+        tech_stack: row.tech_stack,
+        estimated_hours: row.estimated_hours,
+        rank: row.rank,
+      }));
+    runInBackground(
+      runPostScanPipeline({
+        supabase,
+        analysisId,
+        items: pipelineItems,
+        ai: aiConfig,
+      }),
+      "analysis-post-scan-pipeline",
+    );
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Analysis failed";
     console.error(`[analysis ${analysisId}] failed:`, msg);
@@ -1920,6 +1949,34 @@ router.get(
       analysis.error = staleMessage;
       analysis.completed_at = now;
       analysis.updated_at = now;
+    }
+
+    // The post-scan pipeline runs detached after the analysis row completes. If
+    // the API process dies mid-run, its state would stay "running" and the
+    // client would poll forever — expire it the same way a stale analysis does.
+    const pipelineUpdatedAt = analysis.post_scan_pipeline_updated_at as string | null | undefined;
+    if (
+      analysis.post_scan_pipeline_status === "running" &&
+      pipelineUpdatedAt &&
+      Date.now() - new Date(pipelineUpdatedAt).getTime() > 20 * 60 * 1000
+    ) {
+      const now = new Date().toISOString();
+      const staleMessage =
+        "The post-scan pipeline stopped reporting progress. Rerun the analysis to regenerate Prompt Weaver, CodeForge-v2, and AI-Assist.";
+      const previous = (analysis.post_scan_pipeline ?? null) as Record<string, unknown> | null;
+      const expired = previous ? { ...previous, status: "failed", current_stage: null, error: staleMessage, updated_at: now } : null;
+      await req.supabase!
+        .from("analyses")
+        .update({
+          post_scan_pipeline_status: "failed",
+          post_scan_pipeline: expired,
+          post_scan_pipeline_updated_at: now,
+        })
+        .eq("id", id)
+        .eq("user_id", req.userId!);
+      analysis.post_scan_pipeline_status = "failed";
+      analysis.post_scan_pipeline = expired;
+      analysis.post_scan_pipeline_updated_at = now;
     }
 
     const { data: items } = await req.supabase!
