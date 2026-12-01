@@ -17,6 +17,7 @@ import { ActionPlanView } from '@/components/action-plan-view';
 import { ValuationView } from '@/components/valuation-view';
 import { InvestmentIntelligenceView } from '@/components/investment-intelligence-view';
 import { RepoBusinessView } from '@/components/repo-business-view';
+import { PostScanPipelineView, isPostScanPipelineRunning } from '@/components/post-scan-pipeline-view';
 import { Loader2, Brain, Layers, Sparkles, Search, Zap, Share2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -42,11 +43,15 @@ export default function AnalysisDetail() {
     setLocation('/auth');
   };
 
+  // The post-scan pipeline keeps running after the analysis row is complete,
+  // so keep polling while either is in flight.
+  const pipelineRunning = isPostScanPipelineRunning(detail?.analysis);
+
   useEffect(() => {
-    if (detail?.analysis.status === 'running') {
+    if (detail?.analysis.status === 'running' || pipelineRunning) {
       pollInterval.current = window.setInterval(() => {
         queryClient.invalidateQueries({ queryKey: getGetAnalysisQueryKey(analysisId) });
-      }, 10000);
+      }, pipelineRunning ? 5000 : 10000);
     } else if (pollInterval.current) {
       clearInterval(pollInterval.current);
       pollInterval.current = null;
@@ -55,7 +60,7 @@ export default function AnalysisDetail() {
     return () => {
       if (pollInterval.current) clearInterval(pollInterval.current);
     };
-  }, [detail?.analysis.status, analysisId, queryClient]);
+  }, [detail?.analysis.status, pipelineRunning, analysisId, queryClient]);
 
   const handleShareToggle = async (isPublic: boolean) => {
     shareAnalysis.mutate(
@@ -204,6 +209,7 @@ export default function AnalysisDetail() {
                     <Badge variant="secondary" className="ml-2 font-mono text-xs">{items.length}</Badge>
                   )}
                 </TabsTrigger>
+                <TabsTrigger value="pipeline" data-testid="tab-pipeline" className="shrink-0">AI Pipeline</TabsTrigger>
                 <TabsTrigger value="strategy" data-testid="tab-strategy" className="shrink-0">Strategy</TabsTrigger>
                 <TabsTrigger value="action-plan" data-testid="tab-action-plan" className="shrink-0">Action Plan</TabsTrigger>
                 <TabsTrigger value="business" data-testid="tab-business" className="shrink-0">Business Grade</TabsTrigger>
@@ -230,6 +236,7 @@ export default function AnalysisDetail() {
               )}
             </TabsContent>
 
+            <TabsContent value="pipeline"><PostScanPipelineView analysis={analysis} /></TabsContent>
             <TabsContent value="strategy"><StrategyView analysis={analysis} /></TabsContent>
             <TabsContent value="action-plan"><ActionPlanView analysisId={analysisId} /></TabsContent>
             <TabsContent value="business"><RepoBusinessView analysisId={analysisId} /></TabsContent>
