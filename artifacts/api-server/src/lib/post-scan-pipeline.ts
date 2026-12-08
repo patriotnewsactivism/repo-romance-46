@@ -137,6 +137,38 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+/** Validate that a value can be serialized to valid JSON for Postgres jsonb. */
+function assertJsonSafe(value: unknown, path = "root"): void {
+  const seen = new WeakSet<object>();
+  function check(val: unknown, p: string): void {
+    if (val === null || val === undefined) return;
+    switch (typeof val) {
+      case "string":
+      case "boolean":
+      case "number":
+        if (typeof val === "number" && !Number.isFinite(val)) {
+          throw new Error(`Non-finite number at ${p}: ${val}`);
+        }
+        return;
+      case "object":
+        if (seen.has(val)) throw new Error(`Circular reference at ${p}`);
+        seen.add(val);
+        if (Array.isArray(val)) {
+          val.forEach((v, i) => check(v, `${p}[${i}]`));
+        } else {
+          for (const [k, v] of Object.entries(val)) {
+            if (typeof k !== "string") throw new Error(`Non-string key at ${p}`);
+            check(v, `${p}.${k}`);
+          }
+        }
+        return;
+      default:
+        throw new Error(`Unserializable type ${typeof val} at ${p}`);
+    }
+  }
+  check(value, path);
+}
+
 function text(value: unknown, max = 4_000): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
@@ -295,6 +327,17 @@ async function persistPipelineState(
   state: PostScanPipelineState,
 ): Promise<void> {
   state.updated_at = nowIso();
+  // Validate JSON before sending to Postgres to catch NaN, Infinity, circular refs, etc.
+  try {
+    assertJsonSafe(state);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "Invalid JSON in pipeline state";
+    console.error(`[post-scan-pipeline] JSON validation failed for analysis ${analysisId}:`, msg);
+    // Don't throw - mark the pipeline as failed but don't crash the worker
+    state.status = "failed";
+    state.error = `JSON validation failed: ${msg}`;
+    state.current_stage = null;
+  }
   const { error } = await supabase
     .from("analyses")
     .update({
