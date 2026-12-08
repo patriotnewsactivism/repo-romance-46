@@ -65,6 +65,25 @@ async function loadUserOwnedTables(): Promise<Set<string>> {
   return userOwnedTables;
 }
 
+/** Tables/columns storing json/jsonb, discovered once per process. */
+let jsonColumns: Map<string, Set<string>> | null = null;
+
+async function loadJsonColumns(): Promise<Map<string, Set<string>>> {
+  if (jsonColumns) return jsonColumns;
+  const { rows } = await getPool().query<{ table_name: string; column_name: string }>(
+    `select table_name, column_name from information_schema.columns
+      where table_schema = 'public' and data_type in ('json', 'jsonb')`,
+  );
+  const map = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const columns = map.get(row.table_name) ?? new Set<string>();
+    columns.add(row.column_name);
+    map.set(row.table_name, columns);
+  }
+  jsonColumns = map;
+  return jsonColumns;
+}
+
 function quoteIdent(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
 }
@@ -251,7 +270,11 @@ export class QueryBuilder<T = any[]> implements PromiseLike<DbResponse<T>> {
     return filters;
   }
 
-  private buildWhere(filters: Filter[], params: unknown[]): string {
+  private buildWhere(
+    filters: Filter[],
+    params: unknown[],
+    encode: (column: string, value: unknown) => unknown,
+  ): string {
     const clauses: string[] = [];
 
     for (const filter of filters) {
@@ -261,7 +284,7 @@ export class QueryBuilder<T = any[]> implements PromiseLike<DbResponse<T>> {
       const value = negated ? (raw as { value: unknown }).value : raw;
       const prefix = negated ? "not " : "";
       const push = (v: unknown) => {
-        params.push(v);
+        params.push(encode(filter.column, v));
         return `$${params.length}`;
       };
 
@@ -278,7 +301,9 @@ export class QueryBuilder<T = any[]> implements PromiseLike<DbResponse<T>> {
             clauses.push("false");
             break;
           }
-          clauses.push(`${col} = any(${push(list)})`);
+          // The list itself is a Postgres array parameter, never JSON text.
+          params.push(list);
+          clauses.push(`${col} = any($${params.length})`);
           break;
         }
         case "is": {
@@ -324,11 +349,19 @@ export class QueryBuilder<T = any[]> implements PromiseLike<DbResponse<T>> {
     try {
       const params: unknown[] = [];
       const filters = await this.scopedFilters();
+      const jsonCols = (await loadJsonColumns()).get(this.table) ?? new Set<string>();
+      // node-postgres renders JS arrays as Postgres array literals and strings
+      // as raw text, both invalid input for a json/jsonb column. PostgREST
+      // stored the JSON form, so serialize values for those columns here.
+      const encode = (column: string, value: unknown): unknown => {
+        if (value === null || value === undefined) return null;
+        return jsonCols.has(column) ? JSON.stringify(value) : value;
+      };
       let sql: string;
 
       if (this.action === "select") {
         sql = `select ${projection(this.columns)} from ${quoteIdent(this.table)}`;
-        sql += this.buildWhere(filters, params);
+        sql += this.buildWhere(filters, params, encode);
         if (this.orders.length) {
           sql += ` order by ${this.orders
             .map(
@@ -346,7 +379,7 @@ export class QueryBuilder<T = any[]> implements PromiseLike<DbResponse<T>> {
         const values: string[] = [];
         for (const row of rows) {
           const placeholders = columns.map((column) => {
-            params.push((row as Record<string, unknown>)[column] ?? null);
+            params.push(encode(column, (row as Record<string, unknown>)[column]));
             return `$${params.length}`;
           });
           values.push(`(${placeholders.join(", ")})`);
@@ -373,14 +406,14 @@ export class QueryBuilder<T = any[]> implements PromiseLike<DbResponse<T>> {
       } else if (this.action === "update") {
         const entries = Object.entries(this.payload ?? {});
         const sets = entries.map(([column, value]) => {
-          params.push(value ?? null);
+          params.push(encode(column, value));
           return `${quoteIdent(column)} = $${params.length}`;
         });
         sql = `update ${quoteIdent(this.table)} set ${sets.join(", ")}`;
-        sql += this.buildWhere(filters, params);
+        sql += this.buildWhere(filters, params, encode);
       } else {
         sql = `delete from ${quoteIdent(this.table)}`;
-        sql += this.buildWhere(filters, params);
+        sql += this.buildWhere(filters, params, encode);
       }
 
       const returning = this.returning();
