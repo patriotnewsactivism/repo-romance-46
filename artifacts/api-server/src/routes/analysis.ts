@@ -418,7 +418,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
  * time it was actually given, and it got worse with portfolio size (bigger
  * prompt, more clusters to emit) and with slower reasoning models/tiers
  * (Deep). Every other AI-calling stage in this file budgets at or above the
- * inner timeout it wraps (self-critique: 60s, cross-batch synthesis: 90s) —
+ * inner timeout it wraps (self-critique and cross-batch synthesis derive theirs below) —
  * this derives the floor from `DEFAULT_REQUEST_TIMEOUT_MS` itself so the two
  * can't silently drift apart again, and scales with repo count the same way
  * repo digestion and AI batch analysis already do below.
@@ -433,6 +433,34 @@ export function profilingTimeoutMs(repoCount: number): number {
   // Keep the outer watchdog comfortably above the provider's own deadline so
   // it never wins the race and abandons a still-valid provider request.
   return profilingProviderTimeoutMs(repoCount) + 45_000;
+}
+
+/**
+ * Timeout budget for the self-critique AI call (see `critiqueResults`).
+ *
+ * Same regression class as `profilingProviderTimeoutMs` above. The outer
+ * `withTimeout` race used a flat 60_000ms, while the inner call is allowed
+ * `DEFAULT_REQUEST_TIMEOUT_MS` (45s) *per provider attempt* with up to
+ * MAX_RETRIES (4) transient-failure retries, and `callAIJson` may then run a
+ * second repair call on the same budget. One slow or retrying provider
+ * therefore overran the watchdog every time, and because the race was
+ * unguarded it failed the whole analysis with "Self-critique exceeded 60s
+ * timeout" — even though the critique only sharpens the synthesis prompt and
+ * has a perfectly good empty fallback.
+ *
+ * The call now passes an explicit per-attempt `timeoutMs` and a capped
+ * `retryBudget` so its worst case is knowable, and the watchdog is derived
+ * from that worst case so the two cannot drift apart again.
+ */
+export const CRITIQUE_ATTEMPT_TIMEOUT_MS = 45_000;
+export const CRITIQUE_RETRY_BUDGET = 1;
+/** Main call plus one JSON-repair call, each allowed retryBudget + 1 attempts. */
+export function critiqueProviderTimeoutMs(): number {
+  return CRITIQUE_ATTEMPT_TIMEOUT_MS * (CRITIQUE_RETRY_BUDGET + 1) * 2;
+}
+export function critiqueTimeoutMs(): number {
+  // Sits above the provider's own worst case so the watchdog never wins the race.
+  return critiqueProviderTimeoutMs() + 30_000;
 }
 
 export function analysisJobBudgetMs(repoCount: number): number {
@@ -1094,6 +1122,19 @@ interface AnalysisCritique {
  * Uses a reasoning model to read the draft recommendations and identify gaps,
  * generic items, and missed synergies before the final synthesis.
  */
+/**
+ * The critique is a quality pass over drafts that already exist, so losing it
+ * must degrade the synthesis prompt rather than fail the analysis.
+ */
+function emptyCritique(): AnalysisCritique {
+  return {
+    gaps: [],
+    too_generic: [],
+    missed_synergies: [],
+    refinement_notes: "Keep the most specific and actionable recommendations. Remove anything generic.",
+  };
+}
+
 async function critiqueResults(
   recommendations: z.infer<typeof RecommendationSchema>["recommendations"],
   repoIndex: string,
@@ -1135,6 +1176,8 @@ Respond ONLY with valid JSON.`;
           { role: "user", content: userContent },
         ],
         model: stageModels.critiqueModel,
+        timeoutMs: CRITIQUE_ATTEMPT_TIMEOUT_MS,
+        retryBudget: CRITIQUE_RETRY_BUDGET,
       },
       aiConfig,
       (value) => {
@@ -1151,12 +1194,7 @@ Respond ONLY with valid JSON.`;
     );
   } catch (e) {
     console.warn("[analysis] Critique pass failed, skipping:", e instanceof Error ? e.message : e);
-    return {
-      gaps: [],
-      too_generic: [],
-      missed_synergies: [],
-      refinement_notes: "Keep the most specific and actionable recommendations. Remove anything generic.",
-    };
+    return emptyCritique();
   }
 }
 
@@ -1636,9 +1674,14 @@ async function runAnalysisJob(ctx: AnalysisContext, analysisId: string): Promise
 
     const critique = await withTimeout(
       critiqueResults(draftRecommendations, repoIndex, aiConfig, stageModels),
-      60000,
+      critiqueTimeoutMs(),
       "Self-critique",
-    );
+    ).catch((e) => {
+      // Mirrors the cross-batch synthesis guard above: a stalled provider must
+      // not throw away batches that already succeeded.
+      console.warn("[analysis] Self-critique did not finish in time, continuing without it:", e);
+      return emptyCritique();
+    });
 
     // Persist critique
     const critiqueMd = [
