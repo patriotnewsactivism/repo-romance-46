@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ANALYSIS_BATCH_REQUEST_TIMEOUT_MS, acceptRecommendationPayload, aiBatchConcurrency, analysisBatchOutcome, analysisBatchTimeoutMs, analysisJobBudgetMs, describeAnalysisBatchFailure, getStageModels, profilingProviderTimeoutMs, profilingTimeoutMs, isActionPlanSchemaMissing, actionPlanStateCache } from "./analysis";
+import { ANALYSIS_BATCH_REQUEST_TIMEOUT_MS, CRITIQUE_ATTEMPT_TIMEOUT_MS, CRITIQUE_RETRY_BUDGET, acceptRecommendationPayload, aiBatchConcurrency, analysisBatchOutcome, analysisBatchTimeoutMs, analysisJobBudgetMs, critiqueProviderTimeoutMs, critiqueTimeoutMs, describeAnalysisBatchFailure, getStageModels, profilingProviderTimeoutMs, profilingTimeoutMs, isActionPlanSchemaMissing, actionPlanStateCache } from "./analysis";
 import { DEFAULT_REQUEST_TIMEOUT_MS, providerRequestError } from "../lib/ai-provider";
 import {
   HIGH_COMPLETION_SCORE,
@@ -9,6 +9,29 @@ import {
   groundRecommendationsInDigests,
   storedSurveyCompletion,
 } from "../lib/survey-evidence";
+
+describe("self-critique timeout budget", () => {
+  // Production regression: the outer race was a flat 60_000ms while the inner
+  // call is allowed DEFAULT_REQUEST_TIMEOUT_MS per provider attempt with up to
+  // MAX_RETRIES (4) transient-failure retries, and callAIJson may then run a
+  // second repair call on the same budget. One slow or retrying provider
+  // overran the watchdog every time and failed the entire analysis with
+  // "Self-critique exceeded 60s timeout", even though the critique only
+  // sharpens the synthesis prompt and has an empty fallback.
+  it("keeps the watchdog above the provider's worst case", () => {
+    expect(critiqueTimeoutMs()).toBeGreaterThan(critiqueProviderTimeoutMs());
+  });
+
+  it("caps retries so the inner worst case stays knowable", () => {
+    // ai-provider.ts MAX_RETRIES is 4 and not exported; the cap here must stay
+    // below it or the derived watchdog stops being an upper bound.
+    expect(CRITIQUE_RETRY_BUDGET).toBeLessThan(4);
+    expect(CRITIQUE_ATTEMPT_TIMEOUT_MS).toBe(DEFAULT_REQUEST_TIMEOUT_MS);
+    expect(critiqueProviderTimeoutMs()).toBe(
+      CRITIQUE_ATTEMPT_TIMEOUT_MS * (CRITIQUE_RETRY_BUDGET + 1) * 2,
+    );
+  });
+});
 
 describe("getStageModels", () => {
   // Production regression: provider "openrouter" had no case here, so every
