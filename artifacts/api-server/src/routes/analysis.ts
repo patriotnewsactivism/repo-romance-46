@@ -10,6 +10,7 @@ import { selectModelForTask, type AiTaskKind } from "../lib/ai-model-catalog";
 import { callAIJson } from "../lib/call-ai-json";
 import { runInBackground } from "../lib/background-tasks";
 import { runPostScanPipeline, type PostScanPipelineItem } from "../lib/post-scan-pipeline";
+import { reposPageUrl } from "../lib/github-sync";
 import {
   callAI,
   classifyProviderFailure,
@@ -478,7 +479,7 @@ interface FilterPrefs {
   filter_max_repos: number;
 }
 
-function applyFilters(repos: Repo[], prefs: FilterPrefs | null): Repo[] {
+export function applyFilters(repos: Repo[], prefs: FilterPrefs | null): Repo[] {
   let shortlist = repos.filter((r) => !r.fork);
   if (!prefs) return shortlist;
 
@@ -494,7 +495,7 @@ function applyFilters(repos: Repo[], prefs: FilterPrefs | null): Repo[] {
   return shortlist.slice(0, prefs.filter_max_repos || 1000);
 }
 
-async function fetchAllRepos(token: string, maxRepos: number): Promise<Repo[]> {
+export async function fetchAllRepos(token: string, maxRepos: number): Promise<Repo[]> {
   const allRepos: Repo[] = [];
   let page = 1;
   const perPage = 100;
@@ -502,8 +503,9 @@ async function fetchAllRepos(token: string, maxRepos: number): Promise<Repo[]> {
   const maxPages = Math.min(Math.ceil(maxRepos / perPage) + 1, 10);
 
   while (page <= maxPages) {
+    const url = new URL(reposPageUrl(page, perPage));
     const batch = await withTimeout(
-      gh<Repo[]>(`/user/repos?per_page=${perPage}&page=${page}&affiliation=owner&sort=pushed`, token),
+      gh<Repo[]>(`${url.pathname}${url.search}`, token),
       20000,
       `GitHub repo fetch (page ${page})`,
     );
@@ -1429,9 +1431,9 @@ async function runAnalysisJob(ctx: AnalysisContext, analysisId: string): Promise
 
     safeBudgetMs = analysisJobBudgetMs(shortlist.length);
 
-    if (shortlist.length < 2) {
+    if (shortlist.length === 0) {
       throw new Error(
-        `Need at least 2 active repos to analyze (found ${shortlist.length} after filters). Adjust your filters or push some code!`,
+        "No active repositories matched your filters. Adjust your filters or sync GitHub again.",
       );
     }
 
@@ -1573,8 +1575,8 @@ async function runAnalysisJob(ctx: AnalysisContext, analysisId: string): Promise
       digests.push(metaBlock);
     }
 
-    if (digests.length < 2) {
-      throw new Error(`Only ${digests.length} repos could be digested (${failedDigests} failed). Check GitHub API rate limits.`);
+    if (digests.length === 0) {
+      throw new Error(`No repositories could be digested (${failedDigests} failed). Check GitHub access and API rate limits.`);
     }
 
     if (failedDigests > 0) {

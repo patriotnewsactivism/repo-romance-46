@@ -252,19 +252,24 @@ export async function syncGithubRepos(
     const { error } = await supabase.from("github_repos").upsert(rows, { onConflict: "user_id,github_id" });
     if (!error) {
       persisted = true;
-      // Prune repositories that no longer exist or are no longer accessible.
-      // This only ever touches rows for this user and never deletes an
-      // analysis or any user-authored data.
-      const { error: pruneError } = await supabase
-        .from("github_repos")
-        .delete()
-        .eq("user_id", userId)
-        .lt("synced_at", startedAt);
-      if (pruneError) {
-        console.warn("[github-sync] Repository prune skipped:", pruneError.message);
-      }
     } else if (!isMissingTableError(error)) {
       console.warn("[github-sync] Repository cache write failed:", error.message);
+    }
+  }
+
+  // An empty successful response is authoritative too. Clear stale cached
+  // repositories after a successful write, including when there are no rows
+  // to upsert. Never prune when a nonempty upsert failed.
+  if (repos.length === 0 || persisted) {
+    const { error: pruneError } = await supabase
+      .from("github_repos")
+      .delete()
+      .eq("user_id", userId)
+      .lt("synced_at", startedAt);
+    if (pruneError) {
+      console.warn("[github-sync] Repository prune skipped:", pruneError.message);
+    } else {
+      persisted = true;
     }
   }
 

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { ANALYSIS_BATCH_REQUEST_TIMEOUT_MS, CRITIQUE_ATTEMPT_TIMEOUT_MS, CRITIQUE_RETRY_BUDGET, acceptRecommendationPayload, aiBatchConcurrency, analysisBatchOutcome, analysisBatchTimeoutMs, analysisJobBudgetMs, critiqueProviderTimeoutMs, critiqueTimeoutMs, describeAnalysisBatchFailure, getStageModels, profilingProviderTimeoutMs, profilingTimeoutMs, isActionPlanSchemaMissing, actionPlanStateCache } from "./analysis";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ANALYSIS_BATCH_REQUEST_TIMEOUT_MS, CRITIQUE_ATTEMPT_TIMEOUT_MS, CRITIQUE_RETRY_BUDGET, acceptRecommendationPayload, aiBatchConcurrency, analysisBatchOutcome, analysisBatchTimeoutMs, analysisJobBudgetMs, applyFilters, critiqueProviderTimeoutMs, critiqueTimeoutMs, describeAnalysisBatchFailure, fetchAllRepos, getStageModels, profilingProviderTimeoutMs, profilingTimeoutMs, isActionPlanSchemaMissing, actionPlanStateCache } from "./analysis";
 import { DEFAULT_REQUEST_TIMEOUT_MS, providerRequestError } from "../lib/ai-provider";
 import {
   HIGH_COMPLETION_SCORE,
@@ -30,6 +30,29 @@ describe("self-critique timeout budget", () => {
     expect(critiqueProviderTimeoutMs()).toBe(
       CRITIQUE_ATTEMPT_TIMEOUT_MS * (CRITIQUE_RETRY_BUDGET + 1) * 2,
     );
+  });
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("repository discovery for analysis", () => {
+  it("requests repositories accessible through organizations and collaboration", async () => {
+    const repo = {
+      name: "app", full_name: "acme/app", description: null, language: "TypeScript",
+      stargazers_count: 0, fork: false, archived: false, pushed_at: "2026-12-01T00:00:00Z",
+      default_branch: "main", html_url: "https://github.com/acme/app", size: 10,
+    };
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify([repo]), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const repos = await fetchAllRepos("test-token", 100);
+    const url = new URL(fetchMock.mock.calls[0][0]);
+    expect(url.searchParams.get("affiliation")).toBe("owner,collaborator,organization_member");
+    expect(url.searchParams.get("visibility")).toBe("all");
+    expect(repos).toEqual([repo]);
+    expect(applyFilters(repos, {
+      filter_languages: null, filter_min_stars: 0, filter_exclude_archived: true, filter_max_repos: 100,
+    })).toEqual([repo]);
   });
 });
 

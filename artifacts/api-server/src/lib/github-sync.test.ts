@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
+import type { SupabaseClient } from "@workspace/db";
 import {
   GITHUB_SYNC_AFFILIATION,
   fetchAllGithubRepos,
   normalizeGithubRepo,
   parseScopes,
   reposPageUrl,
+  syncGithubRepos,
 } from "./github-sync";
 
 function rawRepo(overrides: Record<string, unknown> = {}) {
@@ -139,5 +141,29 @@ describe("fetchAllGithubRepos", () => {
       status: 403,
       code: "GITHUB_SCOPE_MISSING",
     });
+  });
+});
+
+describe("syncGithubRepos", () => {
+  it("removes stale cached repositories when GitHub returns none", async () => {
+    const prune = vi.fn().mockResolvedValue({ error: null });
+    const deleteEq = vi.fn().mockReturnValue({ lt: prune });
+    const updateEq = vi.fn().mockResolvedValue({ error: null });
+    const supabase = {
+      from: vi.fn((table: string) => table === "github_repos"
+        ? { delete: () => ({ eq: deleteEq }) }
+        : { update: () => ({ eq: updateEq }) }),
+    } as unknown as SupabaseClient;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockResolvedValue(jsonResponse([])) as typeof fetch;
+    try {
+      const result = await syncGithubRepos(supabase, "user-1", "test-token");
+      expect(result.count).toBe(0);
+      expect(result.persisted).toBe(true);
+      expect(deleteEq).toHaveBeenCalledWith("user_id", "user-1");
+      expect(prune).toHaveBeenCalledWith("synced_at", result.syncedAt);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

@@ -5,7 +5,6 @@ import { asyncHandler } from "../lib/async-handler";
 import { encryptSecret, secretsConfigured } from "../lib/secrets";
 import { loadGithubCredential } from "../lib/credentials";
 import {
-  GITHUB_SYNC_AFFILIATION,
   readSyncedRepos,
   syncGithubRepos,
   type GithubRepoRecord,
@@ -314,67 +313,39 @@ router.get(
       .eq("user_id", req.userId!)
       .maybeSingle();
 
-    try {
-      const requestedLimit = Math.min((prefs as { filter_max_repos?: number } | null)?.filter_max_repos ?? 1000, 1000);
-      const repos: {
-        fork: boolean;
-        archived: boolean;
-        language: string | null;
-        stargazers_count: number;
-        pushed_at: string;
-      }[] = [];
-      for (let page = 1; page <= Math.ceil(requestedLimit / 100); page += 1) {
-        const reposRes = await fetch(
-          `https://api.github.com/user/repos?per_page=100&page=${page}&affiliation=${encodeURIComponent(
-            GITHUB_SYNC_AFFILIATION,
-          )}&visibility=all&sort=pushed&direction=desc`,
-          {
-            headers: {
-              Authorization: `Bearer ${credential.token}`,
-              Accept: "application/vnd.github+json",
-              "User-Agent": "repo-finisher",
-            },
-          },
-        );
-
-        if (reposRes.status === 401) {
-          await removeRevokedGithubConnection(req);
-          throw Object.assign(
-            new Error("GitHub connection expired or was revoked. Reconnect GitHub and try again."),
-            { status: 401 },
-          );
-        }
-        if (!reposRes.ok) throw new Error("GitHub API error");
-
-        const pageRepos = (await reposRes.json()) as typeof repos;
-        repos.push(...pageRepos);
-        if (pageRepos.length < 100) break;
+    let repos = await readSyncedRepos(req.supabase!, req.userId!);
+    if (!repos || repos.length === 0) {
+      try {
+        repos = (await syncGithubRepos(req.supabase!, req.userId!, credential.token)).repos;
+      } catch (error) {
+        if ((error as { status?: number }).status === 401) await removeRevokedGithubConnection(req);
+        throw error;
       }
-
-      let shortlist = repos.filter((r) => !r.fork);
-      if ((prefs as { filter_exclude_archived?: boolean } | null)?.filter_exclude_archived) {
-        shortlist = shortlist.filter((r) => !r.archived);
-      }
-      shortlist = shortlist.slice(0, requestedLimit);
-
-      const langCounts = new Map<string, number>();
-      for (const r of shortlist) {
-        const lang = r.language || "Other";
-        langCounts.set(lang, (langCounts.get(lang) || 0) + 1);
-      }
-      const languages = Array.from(langCounts.entries())
-        .map(([name, count]) => ({ name, count }))
-        .sort((a, b) => b.count - a.count)
-        .slice(0, 8);
-
-      const totalStars = shortlist.reduce((s, r) => s + (r.stargazers_count || 0), 0);
-      const lastPushed = shortlist[0]?.pushed_at ?? null;
-
-      res.json({ repoCount: shortlist.length, languages, totalStars, lastPushed });
-    } catch (error) {
-      if ((error as { status?: number }).status === 401) throw error;
-      res.json({ repoCount: 0, languages: [], totalStars: 0, lastPushed: null });
     }
+
+    const requestedLimit = Math.max(1, Math.min((prefs as { filter_max_repos?: number } | null)?.filter_max_repos ?? 1000, 1000));
+    let shortlist = repos.filter((repo) => !repo.fork);
+    if ((prefs as { filter_exclude_archived?: boolean } | null)?.filter_exclude_archived) {
+      shortlist = shortlist.filter((repo) => !repo.archived);
+    }
+    shortlist = shortlist.slice(0, requestedLimit);
+
+    const langCounts = new Map<string, number>();
+    for (const repo of shortlist) {
+      const language = repo.language || "Other";
+      langCounts.set(language, (langCounts.get(language) || 0) + 1);
+    }
+    const languages = Array.from(langCounts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 8);
+
+    res.json({
+      repoCount: shortlist.length,
+      languages,
+      totalStars: shortlist.reduce((sum, repo) => sum + repo.stars, 0),
+      lastPushed: shortlist[0]?.pushed_at ?? null,
+    });
   }),
 );
 

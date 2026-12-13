@@ -29,7 +29,7 @@ export default function Dashboard() {
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
   const { data: githubStatus, isLoading: githubLoading } = useGetGithubStatus();
-  const { data: portfolio, isLoading: portfolioLoading } = useGetPortfolioSummary();
+  const { data: portfolio, isLoading: portfolioLoading, error: portfolioError } = useGetPortfolioSummary();
   const { data: analyses, isLoading: analysesLoading } = useListAnalyses();
   const runAnalysis = useRunAnalysis();
   const deleteAnalysis = useDeleteAnalysis();
@@ -239,12 +239,19 @@ export default function Dashboard() {
           </div>
         </div>
 
+        {portfolioError && (
+          <div role="alert" className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-foreground">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+            <span>Could not load repositories: {portfolioError.message}. Try syncing again.</span>
+          </div>
+        )}
+
         <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
           <Card>
             <CardHeader className="pb-3">
               <CardDescription className="font-mono text-[11px] uppercase tracking-[0.16em]">Repositories</CardDescription>
               <CardTitle className="text-[30px] font-semibold tracking-[-0.02em] tabular-nums">
-                {portfolioLoading ? <Skeleton className="h-9 w-16" /> : portfolio?.repoCount || 0}
+                {portfolioLoading ? <Skeleton className="h-9 w-16" /> : portfolioError ? '—' : portfolio?.repoCount ?? 0}
               </CardTitle>
             </CardHeader>
           </Card>
@@ -264,7 +271,7 @@ export default function Dashboard() {
             <CardHeader className="pb-3">
               <CardDescription className="font-mono text-[11px] uppercase tracking-[0.16em]">Languages</CardDescription>
               <CardTitle className="text-[30px] font-semibold tracking-[-0.02em] tabular-nums">
-                {portfolioLoading ? <Skeleton className="h-9 w-16" /> : portfolio?.languages.length || 0}
+                {portfolioLoading ? <Skeleton className="h-9 w-16" /> : portfolioError ? '—' : portfolio?.languages.length ?? 0}
               </CardTitle>
             </CardHeader>
           </Card>
