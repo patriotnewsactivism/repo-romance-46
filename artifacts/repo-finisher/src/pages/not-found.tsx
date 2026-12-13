@@ -16,12 +16,12 @@ export default function NotFound() {
         }}
       />
 
-      <Card className="relative w-full max-w-md text-center shadow-[10px_10px_0_#9B5CFF]">
+      <Card className="relative w-full max-w-md text-center shadow-lg">
         <CardHeader className="space-y-4">
           <div className="flex justify-center">
             <span
               aria-hidden
-              className="block h-12 w-12 rotate-[-8deg] border-[3px] border-foreground bg-secondary shadow-[4px_4px_0_#FF4D2E]"
+              className="block h-12 w-12 rounded-md border border-border bg-secondary"
             />
           </div>
           <CardTitle className="text-3xl">404 — Not Found</CardTitle>

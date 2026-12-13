@@ -73,7 +73,7 @@ export default function SharedAnalysis() {
               <Link href="/" className="flex items-center gap-2">
                 <span
                   aria-hidden
-                  className="block h-6 w-6 rotate-[-8deg] border-[3px] border-foreground bg-primary shadow-[3px_3px_0_#9B5CFF]"
+                  className="block h-6 w-6 rounded-sm border border-border bg-primary"
                 />
                 <span className="na-title text-xl">{BRAND.name}</span>
               </Link>

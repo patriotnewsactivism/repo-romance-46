@@ -88,10 +88,6 @@ function Router() {
 }
 
 function App() {
-  useEffect(() => {
-    document.documentElement.classList.add('dark');
-  }, []);
-
   return (
     <QueryClientProvider client={queryClient}>
       <AuthenticatedCacheProvider>
@@ -100,7 +96,7 @@ function App() {
             <ObservabilityContext />
             <Router />
           </WouterRouter>
-          <SonnerToaster position="top-right" theme="dark" />
+          <SonnerToaster position="top-right" theme="light" />
         </TooltipProvider>
       </AuthenticatedCacheProvider>
     </QueryClientProvider>

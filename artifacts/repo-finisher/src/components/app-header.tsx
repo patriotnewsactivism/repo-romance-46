@@ -42,7 +42,7 @@ export function AppHeader({ section, user, actions, onSignOut }: AppHeaderProps)
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <Link
             href="/dashboard"
-            className="flex min-w-0 items-center gap-2 rounded-none text-foreground focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-[#9B5CFF] focus-visible:outline-offset-[3px]"
+            className="flex min-w-0 items-center gap-2 rounded-none text-foreground focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-[#245AA8] focus-visible:outline-offset-[3px]"
           >
             <span
               aria-hidden

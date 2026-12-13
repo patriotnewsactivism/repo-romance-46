@@ -7,12 +7,9 @@ import { browserSentryEnabled, SentryErrorBoundary } from './lib/observability';
 
 import './index.css';
 import './opaque-header.css';
-import './dark-theme-root.css';
 
-// Bluebook is dark-first. Apply the root state before React mounts so the
-// first painted frame and all inherited colors use the correct palette.
-document.documentElement.classList.add('dark');
-document.documentElement.style.colorScheme = 'dark';
+document.documentElement.classList.remove('dark');
+document.documentElement.style.colorScheme = 'light';
 
 if (!browserSentryEnabled) installGlobalErrorHandlers();
 
