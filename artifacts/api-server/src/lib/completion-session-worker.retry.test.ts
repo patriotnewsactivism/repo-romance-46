@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@workspace/db";
-import { blockSession, retryBlockedIteration, type CompletionSessionRow } from "./completion-session-worker";
+import { blockSession, claimSession, retryBlockedIteration, type CompletionSessionRow } from "./completion-session-worker";
 
 vi.mock("./completion-session-scheduler", () => ({
   scheduleCompletionSession: vi.fn(),
@@ -26,6 +26,10 @@ class FakeQuery implements PromiseLike<Result> {
   }
   eq(...args: unknown[]) {
     this.calls.push({ method: "eq", args });
+    return this;
+  }
+  is(...args: unknown[]) {
+    this.calls.push({ method: "is", args });
     return this;
   }
   order(...args: unknown[]) {
@@ -90,6 +94,23 @@ function baseSession(overrides: Partial<CompletionSessionRow> = {}): CompletionS
 afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
+});
+
+describe("claimSession — atomic token claim with Postgres timestamp precision", () => {
+  it("claims an unleased row using worker_token IS NULL instead of a truncated updated_at", async () => {
+    const { client, queryLog } = makeFakeSupabase({
+      repo_completion_sessions: [
+        { data: baseSession({ updated_at: new Date("2026-12-14T04:07:57.767Z") as unknown as string }), error: null },
+        { data: baseSession({ worker_token: "new-token" }), error: null },
+      ],
+    });
+
+    const claim = await claimSession(client, "user-1", "session-1");
+    expect(claim).not.toBeNull();
+    const filters = queryLog[1].query.calls;
+    expect(filters).toEqual(expect.arrayContaining([{ method: "is", args: ["worker_token", null] }]));
+    expect(filters.some((call) => call.method === "eq" && call.args[0] === "updated_at")).toBe(false);
+  });
 });
 
 describe("blockSession — releases the worker lease (Defect: stale lease strands a later retry)", () => {

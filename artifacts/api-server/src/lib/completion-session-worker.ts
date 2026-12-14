@@ -175,7 +175,7 @@ async function recordRunEvent(
   if (error) throw new Error(`Failed to record session run event: ${error.message}`);
 }
 
-async function claimSession(supabase: SupabaseClient, userId: string, sessionId: string) {
+export async function claimSession(supabase: SupabaseClient, userId: string, sessionId: string) {
   const current = await loadCompletionSession(supabase, userId, sessionId);
   if (current.status !== "active") return null;
   const now = Date.now();
@@ -183,7 +183,7 @@ async function claimSession(supabase: SupabaseClient, userId: string, sessionId:
   const token = randomUUID();
   const leaseExpiresAt = new Date(now + SESSION_LEASE_MS).toISOString();
   const nowIso = new Date(now).toISOString();
-  const { data, error } = await supabase
+  let claimQuery = supabase
     .from("repo_completion_sessions")
     .update({
       worker_token: token,
@@ -193,10 +193,16 @@ async function claimSession(supabase: SupabaseClient, userId: string, sessionId:
     })
     .eq("id", sessionId)
     .eq("user_id", userId)
-    .eq("status", "active")
-    .eq("updated_at", current.updated_at)
-    .select("*")
-    .maybeSingle();
+    .eq("status", "active");
+  // PostgreSQL timestamps retain microseconds, while node-postgres returns
+  // Date values at millisecond precision. Comparing updated_at here made
+  // every claim miss once a row had a sub-millisecond timestamp. Compare
+  // the old token instead: one worker changes it atomically, so a second
+  // claimant cannot take the same lease.
+  claimQuery = current.worker_token
+    ? claimQuery.eq("worker_token", current.worker_token)
+    : claimQuery.is("worker_token", null);
+  const { data, error } = await claimQuery.select("*").maybeSingle();
   if (error) throw new Error(`Failed to claim completion session: ${error.message}`);
   return data ? { token, session: data as CompletionSessionRow } : null;
 }
