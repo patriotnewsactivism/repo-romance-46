@@ -123,8 +123,8 @@ describe("retryBlockedIteration — reverts on downstream failure instead of str
 
     const { client } = makeFakeSupabase({
       repo_completion_sessions: [
-        { data: baseSession({ status: "blocked" }), error: null }, // loadCompletionSession
-        { data: baseSession({ status: "active", phase: "queued" }), error: null }, // the retry update...select().maybeSingle()
+        { data: baseSession({ status: "blocked", iteration_count: 0 }), error: null }, // loadCompletionSession
+        { data: baseSession({ status: "active", phase: "queued", iteration_count: 0 }), error: null }, // the retry update...select().maybeSingle()
       ],
       repo_completion_session_events: [
         { data: [{ kind: "iteration_execution_failed" }], error: null }, // listCompletionSessionEvents
@@ -145,8 +145,8 @@ describe("retryBlockedIteration — reverts on downstream failure instead of str
 
     const { client, queryLog } = makeFakeSupabase({
       repo_completion_sessions: [
-        { data: baseSession({ status: "blocked" }), error: null }, // loadCompletionSession
-        { data: baseSession({ status: "active", phase: "queued" }), error: null }, // the retry's blocked->active update
+        { data: baseSession({ status: "blocked", iteration_count: 0 }), error: null }, // loadCompletionSession
+        { data: baseSession({ status: "active", phase: "queued", iteration_count: 0 }), error: null }, // the retry's blocked->active update
         { data: null, error: null }, // the revert-to-blocked update on failure
       ],
       repo_completion_session_events: [
@@ -171,5 +171,25 @@ describe("retryBlockedIteration — reverts on downstream failure instead of str
         ["phase", "queued"],
       ]),
     );
+  });
+
+  it("rejects a post-write failure even when its last event has a retryable kind", async () => {
+    const { client, queryLog } = makeFakeSupabase({
+      repo_completion_sessions: [{ data: baseSession({ status: "blocked", iteration_count: 1, last_completion_run_id: "run-1" }), error: null }],
+      repo_completion_session_events: [{ data: [{ kind: "iteration_execution_failed" }], error: null }],
+    });
+
+    await expect(retryBlockedIteration(client, "user-1", "session-1")).rejects.toThrow("may have a completion run or branch write");
+    expect(queryLog.filter((q) => q.table === "repo_completion_sessions" && q.query.calls.some((c) => c.method === "update"))).toHaveLength(0);
+  });
+
+  it("rejects a persisted run even if the session pointer was not updated", async () => {
+    const { client } = makeFakeSupabase({
+      repo_completion_sessions: [{ data: baseSession({ status: "blocked", iteration_count: 0 }), error: null }],
+      repo_completion_session_events: [{ data: [{ kind: "iteration_execution_failed" }], error: null }],
+      completion_runs: [{ data: [{ id: "run-1" }], error: null }],
+    });
+
+    await expect(retryBlockedIteration(client, "user-1", "session-1")).rejects.toThrow("already has a persisted completion run");
   });
 });

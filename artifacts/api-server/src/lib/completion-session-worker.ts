@@ -705,6 +705,32 @@ export async function retryBlockedIteration(
     );
   }
 
+  // Only retry a failed first planning attempt. `iteration_execution_failed`
+  // also covers errors after an iteration has created a run or branch; those
+  // need reconciliation, never another blind launchIteration call.
+  if (
+    session.iteration_count !== 0 ||
+    session.last_completion_run_id ||
+    session.branch_name ||
+    session.pr_number ||
+    session.current_head_sha
+  ) {
+    throw Object.assign(
+      new Error("This session may have a completion run or branch write. Review its persisted state before retrying."),
+      { status: 409 },
+    );
+  }
+  const { data: persistedRuns, error: runCheckError } = await supabase
+    .from("completion_runs")
+    .select("id")
+    .eq("completion_session_id", sessionId)
+    .eq("user_id", userId)
+    .limit(1);
+  if (runCheckError) throw new Error(`Failed to verify completion-session run state: ${runCheckError.message}`);
+  if (persistedRuns?.length) {
+    throw Object.assign(new Error("This session already has a persisted completion run; review it before retrying."), { status: 409 });
+  }
+
   const now = new Date().toISOString();
   const { data: updated, error } = await supabase
     .from("repo_completion_sessions")
@@ -738,7 +764,7 @@ export async function retryBlockedIteration(
       session.iteration_count || null,
       "iteration_retry_requested",
       "info",
-      `Retrying iteration ${session.iteration_count + 1} after a bounded planning-format failure. No new branch, commit, PR, or iteration record is created by this retry — it re-attempts the same iteration.`,
+      `Retrying iteration 1 after a pre-write planning failure. The same iteration is re-attempted with no existing branch, commit, PR, or completion run.`,
     );
 
     const { scheduleCompletionSession } = await import("./completion-session-scheduler");

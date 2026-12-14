@@ -553,7 +553,11 @@ export async function generateFinishPlan(
         json_schema: { name: "finish_plan", strict: true, schema: FINISH_PLAN_JSON_SCHEMA },
       },
       thinkingLevel: reasoning ? "high" : "medium",
-      timeoutMs: 75_000,
+      // Full-file plans can take longer than analysis summaries on a pinned
+      // model. Keep one bounded attempt within the worker lease instead of
+      // cancelling a valid plan at the old 75-second cutoff.
+      timeoutMs: 120_000,
+      retryBudget: 0,
     },
     ai,
     validateFinishPlan,

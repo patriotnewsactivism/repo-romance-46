@@ -43,7 +43,7 @@ interface DetailResponse {
     outcome_score: number | null;
     error: string | null;
   }>;
-  events: Array<{ id: string; status: string; message: string; created_at: string }>;
+  events: Array<{ id: string; kind: string; status: string; message: string; created_at: string }>;
   automaticMerge: false;
 }
 
@@ -62,7 +62,7 @@ export function FinishUntilTargetControl({
   itemRank?: number;
   nextSteps?: string[];
 }) {
-  const [busy, setBusy] = useState<"create" | "refresh" | "cancel" | null>(null);
+  const [busy, setBusy] = useState<"create" | "refresh" | "cancel" | "retry" | null>(null);
   const [expanded, setExpanded] = useState(false);
 
   const fetchSession = useCallback(async (sessionId: string, signal?: AbortSignal) => {
@@ -175,6 +175,22 @@ export function FinishUntilTargetControl({
     }
   };
 
+  const retry = async () => {
+    if (!detail?.session.id) return;
+    setBusy("retry");
+    try {
+      await sessionHistory.prepareForUpdate();
+      await postForCurrentUser(`/api/repo-finisher/completion-sessions/${detail.session.id}/retry-iteration`);
+      await load(detail.session.id, true);
+      setExpanded(true);
+      toast.success("Iteration 1 resumed. The worker will plan again from current repository evidence.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message.slice(0, 240) : "Unable to resume iteration.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   if (!detail) {
     return (
       <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3 space-y-2">
@@ -194,6 +210,9 @@ export function FinishUntilTargetControl({
   const terminal = session.status !== "active";
   const completion = session.last_completion_pct ?? 0;
   const readiness = session.last_readiness_pct ?? 0;
+  const canRetryPlanning = session.status === "blocked" && session.iteration_count === 0 &&
+    !session.branch_name && !session.pr_url && detail.iterations.length === 0 &&
+    detail.events.at(-1)?.kind === "iteration_execution_failed";
 
   return (
     <Card className="p-3 space-y-3 border-emerald-500/20">
@@ -232,6 +251,9 @@ export function FinishUntilTargetControl({
               {busy === "refresh" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Refresh
             </Button>
             {!terminal && <Button size="sm" variant="outline" className="gap-2" onClick={cancel} disabled={busy !== null}><Square className="h-3.5 w-3.5" /> Stop safely</Button>}
+            {canRetryPlanning && <Button size="sm" variant="outline" className="gap-2" onClick={retry} disabled={busy !== null}>
+              {busy === "retry" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Repeat2 className="h-4 w-4" />} Resume iteration 1
+            </Button>}
             {terminal && (
               <Button size="sm" variant="outline" className="gap-2" onClick={start} disabled={busy !== null}>
                 {busy === "create" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
