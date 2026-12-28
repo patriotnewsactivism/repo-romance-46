@@ -62,6 +62,8 @@ export const sentryEnvironment =
   "development";
 export const sentryRelease =
   process.env["SENTRY_RELEASE"] ||
+  process.env["GIT_SHA"] ||
+  process.env["GITHUB_SHA"] ||
   process.env["VERCEL_GIT_COMMIT_SHA"] ||
   undefined;
 

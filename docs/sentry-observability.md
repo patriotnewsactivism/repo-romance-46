@@ -6,8 +6,8 @@ Request bodies, cookies, query strings, authorization headers, credentials, and 
 
 ## Production topology
 
-- Browser/frontend Sentry configuration is built into the Netlify-deployed React/Vite SPA.
-- Server Sentry configuration runs in the persistent Render API.
+- Browser/frontend Sentry configuration is built into the Vercel-deployed React/Vite SPA.
+- Server Sentry configuration runs in the persistent Contabo API.
 - Sentry is observability only; it must not become a secret store or authorization boundary.
 
 ## Production configuration
@@ -33,7 +33,7 @@ For readable minified stack traces, configure build-only source-map upload value
 
 Never expose `SENTRY_AUTH_TOKEN` through a `VITE_` variable.
 
-Do not rely on Vercel-specific release variables. RepoFinisher production hosting is Netlify + Render.
+Prefer `GIT_SHA` or `SENTRY_RELEASE` for the deployed revision. RepoFinisher production hosting is Vercel + Contabo + Postgres.
 
 ## Verification
 
@@ -47,7 +47,7 @@ Do not rely on Vercel-specific release variables. RepoFinisher production hostin
 
 ## Release naming
 
-Use a stable identifier tied to the deployed source revision. Prefer the Git commit SHA used by Netlify/Render or an explicit CI-provided `SENTRY_RELEASE`.
+Use a stable identifier tied to the deployed source revision. Prefer the Git commit SHA baked into the Contabo image as `GIT_SHA` or an explicit CI-provided `SENTRY_RELEASE`.
 
 The frontend and API should use compatible release identifiers when practical so cross-service incidents can be correlated.
 

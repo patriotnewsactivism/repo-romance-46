@@ -14,7 +14,6 @@ Check:
 - deployment/build status;
 - static asset/SPA routing;
 - browser console/network errors;
-- Supabase public variables;
 - API base URL;
 - canonical DNS.
 
@@ -29,7 +28,7 @@ Check:
 - `/api/healthz`;
 - process restarts;
 - required environment variable names;
-- Supabase connectivity;
+- Postgres connectivity (`DATABASE_URL`);
 - CORS origin;
 - upstream provider errors.
 
@@ -86,7 +85,7 @@ Check:
 - `repofinisher-worker` latest deployment;
 - start command;
 - crash/restart loop;
-- Supabase trusted key availability;
+- Postgres `DATABASE_URL` availability;
 - worker polling errors;
 - active session rows;
 - `worker_token`, `lease_expires_at`, heartbeat state;
@@ -94,15 +93,14 @@ Check:
 
 Do not manually clear leases until current worker/runtime evidence shows the lease is stale.
 
-## Auth diagnosis — Supabase/GitHub
+## Auth diagnosis — first-party/GitHub
 
 Check:
 
-- Supabase GitHub provider enabled;
-- correct Client ID/Secret;
-- GitHub authorization callback URL points to Supabase Auth callback;
-- Supabase Site URL;
-- redirect allow list contains the frontend `/auth/callback`;
+- Contabo `GITHUB_OAUTH_CLIENT_ID` / `GITHUB_OAUTH_CLIENT_SECRET`;
+- GitHub authorization callback URL points to the API `/api/auth/github/callback`;
+- `PUBLIC_ORIGIN` is `https://portfolio.donmatthews.live`;
+- frontend `/auth/callback` completes and stores the API session;
 - provider token is returned/persisted as expected.
 
 ## DNS incidents

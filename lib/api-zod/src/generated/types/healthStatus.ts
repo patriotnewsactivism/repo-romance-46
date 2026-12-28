@@ -9,5 +9,8 @@ import type { HealthStatusObservability } from './healthStatusObservability';
 
 export interface HealthStatus {
   status: string;
+  version?: string;
+  /** @nullable */
+  commit?: string | null;
   observability: HealthStatusObservability;
 }

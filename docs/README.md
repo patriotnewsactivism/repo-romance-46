@@ -1,6 +1,6 @@
 # RepoFinisher Documentation Index
 
-Canonical production topology is **Vercel frontend + Contabo API/worker + Supabase auth/data + GitHub source/CI**.
+Canonical production topology is **Vercel frontend + Contabo API/worker + Postgres auth/data + GitHub source/CI**.
 
 Start with:
 
@@ -27,7 +27,7 @@ Historical only:
 
 1. Vercel is the canonical frontend host.
 2. Contabo is the canonical persistent API and worker host.
-3. Supabase remains auth/database/durable-state infrastructure.
+3. Postgres remains auth/database/durable-state infrastructure.
 4. Cloud Run must not be described as active production infrastructure.
 5. `PROJECT_STATE.md` is time-sensitive and must be updated after runtime verification.
 6. A merge is not proof of a successful deployment.

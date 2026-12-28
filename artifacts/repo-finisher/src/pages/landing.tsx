@@ -1,5 +1,6 @@
 import { Link } from 'wouter';
 import { BRAND } from '@/lib/brand';
+import { BuildBadge } from '@/components/build-badge';
 
 const TRUST_POINTS = [
   'Draft PRs only',
@@ -265,7 +266,10 @@ export default function Landing() {
         <span>
           {BRAND.name} · {BRAND.tagline}
         </span>
-        <span>Draft PRs only · automatic merge disabled</span>
+        <span className="flex items-center gap-3">
+          <span>Draft PRs only · automatic merge disabled</span>
+          <BuildBadge className="normal-case tracking-normal text-[#526779]" />
+        </span>
       </footer>
     </div>
   );

@@ -5,13 +5,12 @@
  *   frontend -> Vercel
  *   API      -> Contabo
  *   worker   -> Contabo
- *   auth/db  -> Supabase
+ *   auth/db  -> self-hosted Postgres + first-party auth
  *
  * This validates service seams instead of assuming one host serves the entire app.
  */
 const apiUrl = process.env.API_URL || process.env.STAGING_URL || process.env.BASE_URL || `http://localhost:${process.env.PORT || 5000}`;
 const frontendUrl = process.env.FRONTEND_URL || null;
-const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || null;
 const expectedFrontendOrigin = frontendUrl ? new URL(frontendUrl).origin : null;
 
 async function request(label, target, init = {}, validate = async (response) => response.ok) {
@@ -35,7 +34,10 @@ async function checkApiHealth() {
   return request('Contabo API /api/healthz', new URL('/api/healthz', apiUrl), {}, async (response) => {
     if (!response.ok) return false;
     const body = await response.json().catch(() => null);
-    return body?.status === 'ok';
+    if (body?.status !== 'ok') return false;
+    if (body.commit) console.log(`[SMOKE INFO] API commit ${body.commit}`);
+    else console.log('[SMOKE INFO] API health response has no commit field yet.');
+    return true;
   });
 }
 
@@ -84,22 +86,13 @@ async function checkCorsSeam() {
   });
 }
 
-async function checkSupabase() {
-  if (!supabaseUrl) {
-    console.log('[SMOKE SKIP] SUPABASE_URL not supplied.');
-    return true;
-  }
-  return request('Supabase Auth health', new URL('/auth/v1/health', supabaseUrl), {}, async (response) => response.ok);
-}
-
 async function runSmokeSuite() {
-  console.log(`RepoFinisher smoke verification\nAPI: ${apiUrl}\nFrontend: ${frontendUrl || '(not supplied)'}\nSupabase: ${supabaseUrl || '(not supplied)'}`);
+  console.log(`RepoFinisher smoke verification\nAPI: ${apiUrl}\nFrontend: ${frontendUrl || '(not supplied)'}`);
   const results = await Promise.all([
     checkApiHealth(),
     checkAiStatusRoute(),
     checkFrontend(),
     checkCorsSeam(),
-    checkSupabase(),
   ]);
   const failures = results.filter((result) => !result).length;
   if (failures) {

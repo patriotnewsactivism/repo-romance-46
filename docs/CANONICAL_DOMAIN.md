@@ -1,19 +1,21 @@
 # Canonical production domain
 
-The verified Google Cloud Run domain mapping for RepoFinisher is:
+The canonical RepoFinisher frontend is:
 
 ```text
 https://portfolio.donmatthews.live
 ```
 
-It maps to the Cloud Run service `repofinisher-web` in `us-central1`.
+It is served by Vercel.
 
-The direct frontend service URL remains:
+The canonical API is:
 
 ```text
-https://repofinisher-web-z6kubh2jtq-uc.a.run.app
+https://api.portfolio.donmatthews.live
 ```
 
-Do not treat `repofinisher.donmatthews.live` as canonical unless Google Cloud Run Domain Mappings is explicitly changed and runtime-verified. Repository documentation or deployment intent is not evidence of an active mapping.
+It is served by Contabo through Caddy.
 
-`.github/workflows/repair-canonical-domain.yml` is the production guardrail: after Cloud Run deploys it verifies or repairs the `portfolio.donmatthews.live` mapping, aligns Cloudflare DNS, restores API CORS for the canonical frontend, and verifies both the frontend and API CORS at runtime.
+Do not treat `repofinisher.donmatthews.live` as canonical. That legacy hostname currently fails TLS and is not the Vercel production alias for this app. Repository documentation or an old GitHub homepage value is not evidence of an active mapping.
+
+Cloud Run domain-mapping repair workflows are retired. DNS for the frontend stays on Vercel; DNS for the API hostname points at Contabo.

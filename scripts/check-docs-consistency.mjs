@@ -61,25 +61,28 @@ const canonical = [
   "docs/DECISIONS.md",
   "docs/RELEASE-CHECKLIST.md",
   "docs/INCIDENT_RESPONSE.md",
+  "docs/GOVERNANCE.md",
 ];
 
 for (const path of canonical) {
-  requireTokens(path, ["Vercel", "Contabo", "Supabase"]);
+  requireTokens(path, ["Vercel", "Contabo", "Postgres"]);
 }
 
 requireTokens("README.md", ["repofinisher-api", "repofinisher-worker"]);
 requireTokens("AGENTS.md", ["REPOFINISHER_WORKER_MODE=persistent"]);
 requireTokens("docs/ARCHITECTURE.md", ["persistent-worker.ts", "worker_token", "lease_expires_at"]);
-requireTokens("docs/OPERATIONS.md", ["api.portfolio.donmatthews.live", "/api/healthz", "deploy/contabo/compose.yml"]);
+requireTokens("docs/OPERATIONS.md", ["api.portfolio.donmatthews.live", "/api/healthz", "deploy/contabo/compose.yml", "DATABASE_URL"]);
 requireTokens("docs/DECISIONS.md", ["D002", "superseded"]);
-requireTokens("docs/PROJECT_STATE.md", ["2026-10-25", "Contabo"]);
+requireTokens("docs/PROJECT_STATE.md", ["2026-12-28", "Contabo"]);
 
 const retiredPhrases = [
   "Vercel is not an approved deployment target",
   "Never deploy RepoFinisher to Vercel",
+  "Vercel is explicitly prohibited as a RepoFinisher production deployment target",
   "Production runtime is Google Cloud Run",
   "Canonical production is Cloud Run",
   "Current production source topology is Google Cloud Run",
+  "Approved production hosting is Netlify + Render + Supabase + GitHub",
   "https://repofinisher-api-production.up.railway.app",
   "REPOFINISHER_WORKER_MODE=railway-persistent",
 ];

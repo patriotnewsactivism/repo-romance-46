@@ -18,10 +18,10 @@ Check only what was actually verified:
 - [ ] typecheck/build pass
 - [ ] documentation consistency guard passes
 - [ ] GitHub CI green
-- [ ] Supabase migration applied/verified (if applicable)
+- [ ] Postgres migration applied/verified (if applicable)
 - [ ] Vercel frontend deployment verified (if frontend changed)
-- [ ] Railway API health verified (if backend changed)
-- [ ] Railway worker deployed/exercised (if worker changed)
+- [ ] Contabo API health verified (if backend changed)
+- [ ] Contabo worker deployed/exercised (if worker changed)
 - [ ] runtime environment contract verified (if applicable)
 - [ ] canonical frontend/API DNS verified (if affected)
 - [ ] production smoke passed (if material production change)
@@ -36,12 +36,12 @@ Commands/evidence:
 
 ## Security / autonomy impact
 
-- Does this touch auth, RLS, Vault, secrets, CORS, Railway worker execution, repository writes, self-healing, approval gates, or merge authority?
+- Does this touch auth, Postgres access, secrets, CORS, Contabo worker execution, repository writes, self-healing, approval gates, or merge authority?
 - If yes, explain why boundaries remain safe.
 
 ## Database / deployment impact
 
-List migrations, environment-variable changes, Vercel/Railway service changes, domain/DNS changes, deployment ordering, or `none`.
+List migrations, environment-variable changes, Vercel/Contabo service changes, domain/DNS changes, deployment ordering, or `none`.
 
 ## Documentation
 
@@ -57,7 +57,8 @@ State unresolved blockers, follow-ups, limitations, or `none`.
 ## RepoFinisher policy checks
 
 - [ ] Vercel remains the frontend target
-- [ ] Railway remains the API/worker target
+- [ ] Contabo remains the API/worker target
+- [ ] Postgres remains the auth/database target
 - [ ] no automatic Cloud Run deployment workflow reintroduced
 - [ ] no tests/CI/security controls weakened merely to pass
 - [ ] no secrets committed or exposed to `VITE_*`
