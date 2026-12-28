@@ -19,6 +19,9 @@ export type HealthStatusObservability = {
 
 export interface HealthStatus {
   status: string;
+  version?: string;
+  /** @nullable */
+  commit?: string | null;
   observability: HealthStatusObservability;
 }
 

@@ -4,14 +4,14 @@ RepoFinisher is a repository-completion operating system. It inspects incomplete
 
 ## Canonical production architecture
 
-The authorized production architecture is below. The Contabo cutover remains in progress until runtime and authenticated-flow checks pass:
+The authorized production architecture is below. Runtime and authenticated-flow checks are still required after each production-impacting change:
 
 - **Frontend:** `artifacts/repo-finisher` (React/Vite) on **Vercel**.
 - **API/control plane:** `artifacts/api-server` (Express) on **Contabo** as `repofinisher-api`.
 - **Long-running completion worker:** the same API/worker codebase on **Contabo** as `repofinisher-worker`, using the persistent `persistent-worker.mjs` entrypoint.
-- **Authentication and database:** **Supabase**.
-- **Durable execution state and RLS:** **Supabase Postgres**.
-- **User AI credentials:** **Supabase Vault** where supported by the trusted backend path.
+- **Authentication and database:** first-party `/api/auth/*` plus self-hosted **Postgres**.
+- **Durable execution state:** **Postgres** (`repo_completion_sessions`, worker leases).
+- **User AI credentials:** sealed with `SECRET_ENCRYPTION_KEY` and stored in Postgres.
 - **Source control and CI:** **GitHub + GitHub Actions**.
 - **Observability:** Sentry when configured, plus Vercel and Contabo runtime/build logs.
 
@@ -32,10 +32,10 @@ Railway is shut down and is not an approved runtime. Cloud Run is retired infras
 ## Runtime flow
 
 1. The browser loads the Vite SPA from Vercel.
-2. Supabase handles user authentication and GitHub OAuth.
-3. The SPA calls the Contabo API with the user's Supabase bearer token.
-4. The Contabo API reads/writes durable state in Supabase and performs trusted server-side operations.
-5. Finish-until-target work is persisted as an active completion session in Supabase.
+2. The SPA signs in through first-party `/api/auth/*` on the Contabo API.
+3. The SPA calls the Contabo API with the API-issued bearer token.
+4. The Contabo API reads/writes durable state in Postgres and performs trusted server-side operations.
+5. Finish-until-target work is persisted as an active completion session in Postgres.
 6. The Contabo worker polls durable session state, claims work using the existing lease/heartbeat contract, executes bounded work, and releases the lease.
 7. GitHub remains the source of truth for repository state, branches, draft PRs, CI evidence, and commit history.
 
@@ -70,7 +70,8 @@ artifacts/
   repo-finisher-mobile/   Mobile artifact
   mockup-sandbox/         Non-production sandbox
 lib/                      Shared repository intelligence and API packages
-supabase/migrations/      Forward-only database migrations
+lib/db/migrations/        Canonical forward-only Postgres migrations
+supabase/migrations/      Historical Supabase migrations retained for audit
 docs/                     Architecture, operations, state, policy, runbooks
 .github/workflows/        CI and production verification
 Dockerfile.apiserver      Contabo API/worker image
@@ -83,7 +84,7 @@ Requirements:
 
 - Node.js 20+
 - pnpm `9.15.9`
-- Supabase configuration for authenticated/server-side features
+- Postgres plus `DATABASE_URL` for authenticated/server-side features
 
 Install and validate:
 
@@ -91,6 +92,12 @@ Install and validate:
 pnpm install --frozen-lockfile
 pnpm test
 pnpm build
+```
+
+Apply the canonical schema to a local database:
+
+```bash
+DATABASE_URL=postgres://repofinisher:repofinisher@127.0.0.1:5432/repofinisher node lib/db/migrate.mjs
 ```
 
 Run the frontend:
@@ -102,7 +109,7 @@ pnpm --filter @workspace/repo-finisher dev
 Run the API:
 
 ```bash
-pnpm --filter @workspace/api-server dev
+PORT=5000 pnpm --filter @workspace/api-server dev
 ```
 
 ## Environment and secrets
@@ -111,12 +118,12 @@ Use [`.env.example`](.env.example) as the canonical variable inventory.
 
 Security rules:
 
-1. `VITE_*` values are browser-visible. Never put service-role keys, provider secrets, GitHub tokens, signing secrets, encryption keys, or private keys in them.
-2. Vercel frontend configuration requires the Supabase public URL/key and the API base URL or the source fallback.
-3. Contabo API and worker services require trusted Supabase credentials for server-side work.
+1. `VITE_*` values are browser-visible. Never put database URLs, provider secrets, GitHub tokens, signing secrets, encryption keys, or private keys in them.
+2. Vercel frontend configuration requires the API base URL or the source fallback.
+3. Contabo API and worker services require `DATABASE_URL` and the trusted signing/encryption keys.
 4. `PLAN_SIGNING_SECRET` and `SECRET_ENCRYPTION_KEY` are backend-only.
-5. GitHub OAuth Client ID/Secret belong in the Supabase GitHub auth provider configuration, not in browser-facing Vercel variables.
-6. User AI BYOK credentials must remain behind the trusted backend/Vault boundary.
+5. GitHub OAuth Client ID/Secret belong in Contabo `GITHUB_OAUTH_CLIENT_ID` / `GITHUB_OAUTH_CLIENT_SECRET`, not in browser-facing Vercel variables.
+6. User AI BYOK credentials must remain behind the trusted backend encryption boundary.
 
 ## CI and production release
 
@@ -127,9 +134,9 @@ For production-impacting work verify separately:
 - GitHub CI is green;
 - the Vercel frontend deployment is healthy;
 - the Contabo API deployment is healthy;
-- `/api/healthz` succeeds on the Contabo API;
+- `/api/healthz` succeeds on the Contabo API and reports the expected `commit`;
 - the Contabo worker is running without crash/restart loops;
-- required Supabase migrations/configuration are present;
+- required Postgres migrations in `lib/db/migrations` are present;
 - canonical DNS points at the intended Vercel/Contabo targets;
 - authenticated user flows work end to end.
 

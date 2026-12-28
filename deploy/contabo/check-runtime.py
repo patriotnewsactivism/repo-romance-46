@@ -1,7 +1,7 @@
 # Run locally after building Dockerfile.apiserver; resources are isolated and cleaned up.
 import argparse, json, os, pathlib, subprocess, tempfile, time, urllib.request, urllib.error
 
-parser=argparse.ArgumentParser(description="Test the built API/worker image against an isolated fake queue and local Caddy. No production credentials are used.")
+parser=argparse.ArgumentParser(description="Test the built API/worker image against an isolated Postgres database and local Caddy. No production credentials are used.")
 parser.add_argument("--image", default="repofinisher:contabo-check")
 image=parser.parse_args().image
 
@@ -51,22 +51,27 @@ def wait_for(predicate, timeout=20):
 
 health_file = '/tmp/repofinisher-worker-heartbeat'
 health_check = "const fs=require('node:fs');try{const t=Number(fs.readFileSync('" + health_file + "','utf8'));if(!Number.isFinite(t)||Date.now()-t>60000)process.exit(1)}catch{process.exit(1)}"
+db_url = 'postgres://repofinisher:repofinisher@db:5432/repofinisher'
 
 with tempfile.TemporaryDirectory(prefix=prefix) as directory:
     directory = pathlib.Path(directory)
-    (directory/'mock.cjs').write_text("""const http=require('node:http');let failing=true;http.createServer((q,s)=>{s.setHeader('content-type','application/json');if(q.url==='/recover'){failing=false;s.end('{}');return}if(q.url==='/fail'){failing=true;s.end('{}');return}if(failing){s.statusCode=503;s.end(JSON.stringify({message:'fixture database unavailable'}));return}s.end('[]')}).listen(8082,'0.0.0.0');""")
     (directory/'Caddyfile').write_text(':8080 {\n reverse_proxy api:8080\n}\n')
     docker('network','create',network)
     try:
-        fixture = start('mock','node:22-slim',('node','/fixture/mock.cjs'),('--network-alias','mock','--mount','type=bind,src='+str(directory)+',dst=/fixture,readonly','--publish','127.0.0.1::8082'))
-        common = ('--read-only','--tmpfs','/tmp:rw,nosuid,size=256m','--cap-drop','ALL','--security-opt','no-new-privileges:true','--init','--env','NODE_ENV=production','--env','REPOFINISHER_WORKER_MODE=persistent','--env','SUPABASE_URL=http://mock:8082','--env','SUPABASE_SECRET_KEY=fixture-only-key')
+        db = start('db','postgres:16-alpine',options=('--network-alias','db','--env','POSTGRES_USER=repofinisher','--env','POSTGRES_PASSWORD=repofinisher','--env','POSTGRES_DB=repofinisher'))
+        wait_for(lambda: docker('exec', db, 'pg_isready', '-U', 'repofinisher', '-d', 'repofinisher', check=False).returncode == 0, timeout=40)
+        migrate = prefix + '-migrate'
+        docker('run','--rm','--name',migrate,'--network',network,'--env','DATABASE_URL='+db_url,image,'node','lib/db/migrate.mjs')
+        common = ('--read-only','--tmpfs','/tmp:rw,nosuid,size=256m','--cap-drop','ALL','--security-opt','no-new-privileges:true','--init','--env','NODE_ENV=production','--env','REPOFINISHER_WORKER_MODE=persistent','--env','DATABASE_URL='+db_url,'--env','GIT_SHA=contabo-check')
         api = start('api',image,options=(*common,'--network-alias','api','--publish','127.0.0.1::8080'))
         worker = start('worker',image,('node','artifacts/api-server/dist/persistent-worker.mjs'),(*common,'--env','REPOFINISHER_WORKER_POLL_MS=100','--env','REPOFINISHER_WORKER_HEALTH_FILE='+health_file))
-        caddy = start('caddy','caddy:2.11.7-alpine',options=('--publish','127.0.0.1::8080','--mount','type=bind,src='+str(directory/'Caddyfile')+',dst=/etc/caddy/Caddyfile,readonly','--env','NO_PROXY=api,mock,localhost,127.0.0.1'))
+        caddy = start('caddy','caddy:2.11.7-alpine',options=('--publish','127.0.0.1::8080','--mount','type=bind,src='+str(directory/'Caddyfile')+',dst=/etc/caddy/Caddyfile,readonly','--env','NO_PROXY=api,db,localhost,127.0.0.1'))
         api_port=published_port(api,8080)
         caddy_port=published_port(caddy,8080)
-        mock_port=published_port(fixture,8082)
         wait_for(lambda: request(api_port,'/api/healthz')[0] == 200)
+        health = json.loads(request(api_port,'/api/healthz')[2])
+        assert health.get('status') == 'ok'
+        assert health.get('commit') == 'contabo-check'
         assert docker('inspect','--format','{{.Config.User}}',api).stdout.strip() == 'node'
         assert docker('inspect','--format','{{.HostConfig.ReadonlyRootfs}}',api).stdout.strip() == 'true'
         status, headers, body = request(api_port,'/api/preferences/ai-status',{'Origin':'https://portfolio.donmatthews.live'})
@@ -81,17 +86,15 @@ with tempfile.TemporaryDirectory(prefix=prefix) as directory:
         import re
         remaining = lambda h: int(re.search(r'remaining=([0-9]+)',h['ratelimit'],re.I).group(1))
         assert remaining(first) - remaining(second) == 1, 'Spoofed IP changed rate-limit bucket'
-        wait_for(lambda: 'persistent_worker_poll_failed' in logs(worker))
-        assert docker('exec',worker,'node','-e',health_check,check=False).returncode != 0, 'Broken queue was incorrectly healthy'
-        request(mock_port,'/recover')
         wait_for(lambda: docker('exec',worker,'node','-e',health_check,check=False).returncode == 0)
-        request(mock_port,'/fail')
-        time.sleep(.5)
+        docker('stop', db)
+        wait_for(lambda: 'persistent_worker_poll_failed' in logs(worker), timeout=30)
         docker('exec',worker,'node','-e',"require('node:fs').writeFileSync('"+health_file+"',String(Date.now()-61000))")
-        time.sleep(11)
+        time.sleep(2)
         assert docker('exec',worker,'node','-e',health_check,check=False).returncode != 0, 'Failure still refreshed readiness'
-        request(mock_port,'/recover')
-        wait_for(lambda: docker('exec',worker,'node','-e',health_check,check=False).returncode == 0)
+        docker('start', db)
+        wait_for(lambda: docker('exec', db, 'pg_isready', '-U', 'repofinisher', '-d', 'repofinisher', check=False).returncode == 0, timeout=40)
+        wait_for(lambda: docker('exec',worker,'node','-e',health_check,check=False).returncode == 0, timeout=30)
         docker('stop','--time','10',worker)
         assert docker('inspect','--format','{{.State.ExitCode}}',worker).stdout.strip() == '0'
         print(json.dumps({'apiHealth':200,'protectedStatus':401,'nonRootReadOnly':True,'corsAndRetryHeaders':True,'caddyRejectsForwardedIpSpoofing':True,'workerQueueReadinessAndRecovery':True,'workerGracefulShutdown':True}))

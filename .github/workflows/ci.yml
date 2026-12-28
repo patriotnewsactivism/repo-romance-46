@@ -17,6 +17,22 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: repofinisher
+          POSTGRES_PASSWORD: repofinisher
+          POSTGRES_DB: repofinisher
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U repofinisher -d repofinisher"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://repofinisher:repofinisher@127.0.0.1:5432/repofinisher
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -31,6 +47,7 @@ jobs:
             "artifacts/api-server/src/persistent-worker.ts"
             "deploy/contabo/compose.yml"
             "deploy/contabo/Caddyfile"
+            "lib/db/migrate.mjs"
           )
           for path in "${required[@]}"; do
             if [[ ! -e "$path" ]]; then
@@ -42,10 +59,11 @@ jobs:
           retired=(
             ".github/workflows/deploy-cloud-run.yml"
             ".github/workflows/repair-canonical-domain.yml"
+            ".github/workflows/tmp-158246.yml"
           )
           for path in "${retired[@]}"; do
             if [[ -e "$path" ]]; then
-              echo "Retired automatic Cloud Run workflow reintroduced: $path" >&2
+              echo "Retired or temporary workflow reintroduced: $path" >&2
               exit 1
             fi
           done
@@ -59,6 +77,9 @@ jobs:
 
       - name: Enforce canonical documentation topology
         run: node scripts/check-docs-consistency.mjs
+
+      - name: Check Postgres migrations
+        run: node scripts/check-migrations.mjs
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -74,6 +95,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Apply Postgres migrations
+        run: node lib/db/migrate.mjs
 
       - name: Run package tests
         run: pnpm -r --if-present test

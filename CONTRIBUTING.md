@@ -7,7 +7,7 @@ Current production targets are:
 - Vercel — frontend;
 - Contabo `repofinisher-api` — API/control plane;
 - Contabo `repofinisher-worker` — persistent completion worker;
-- Supabase — auth/database/durable state;
+- Postgres — first-party auth, database, and durable state;
 - GitHub Actions — CI.
 
 Cloud Run is legacy migration history, not a current deployment target.
@@ -39,7 +39,7 @@ Frontend changes require:
 API changes require:
 
 - Contabo deployment success;
-- `/api/healthz` success;
+- `/api/healthz` success, including the deployed commit when available;
 - CORS verification;
 - relevant authenticated flow verification.
 
@@ -49,13 +49,13 @@ Worker changes require:
 - no crash loop;
 - durable session polling/lease behavior verified.
 
-Database changes require forward-only migrations in `supabase/migrations/` and verification of RLS/policies/functions.
+Database changes require forward-only migrations in `lib/db/migrations/` and verification that `node lib/db/migrate.mjs` applies cleanly. `supabase/migrations/` is historical.
 
 ## Secrets
 
 Do not commit secrets.
 
-Never put service-role keys, GitHub tokens, provider keys, signing secrets, or encryption keys in `VITE_*`.
+Never put database URLs, signing secrets, or encryption keys in `VITE_*`.
 
 ## Documentation
 

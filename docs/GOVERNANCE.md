@@ -38,8 +38,11 @@ PR descriptions should state:
 
 The repository CI gate currently covers:
 
-- non-Vercel hosting policy,
+- Vercel/Contabo/Postgres hosting policy,
+- Contabo Compose validation,
+- documentation and migration consistency,
 - frozen pnpm install,
+- Postgres migrations,
 - package tests,
 - typecheck,
 - production builds.
@@ -75,23 +78,23 @@ Do not place credentials in repository settings/configuration files when a platf
 
 Access should follow least privilege:
 
-- frontend uses publishable Supabase credentials only,
-- backend owns service-role/Vault access,
+- frontend uses only browser-safe `VITE_*` values,
+- backend owns `DATABASE_URL` and encryption keys,
 - GitHub tokens are scoped to required repository operations,
-- AI provider BYOK secrets are Vault-backed,
+- AI provider BYOK secrets are sealed with `SECRET_ENCRYPTION_KEY`,
 - Sentry auth token is build/operator-only.
 
 ## Hosting governance
 
-Approved production hosting is Netlify + Render + Supabase + GitHub.
+Approved production hosting is Vercel + Contabo + Postgres + GitHub.
 
-Vercel is explicitly prohibited as a RepoFinisher production deployment target.
+Vercel is the canonical frontend host. Contabo is the canonical API and worker host.
 
 A hosting-provider change is an architecture decision, not an incidental deployment tweak. It must update `docs/DECISIONS.md`, `AGENTS.md`, `README.md`, operations docs, CI guards, environment documentation, and production smoke checks.
 
 ## Database governance
 
-Production schema changes require migration files in `supabase/migrations/`.
+Production schema changes require migration files in `lib/db/migrations/`.
 
 Do not make undocumented dashboard-only schema changes that cannot be reconstructed from the repository.
 
@@ -117,8 +120,8 @@ For production-impacting work, record which of these were actually completed:
 
 - CI passed,
 - migration applied,
-- Render deployed,
-- Netlify deployed,
+- Contabo deployed,
+- Vercel deployed,
 - production smoke passed,
 - authenticated user flow verified.
 

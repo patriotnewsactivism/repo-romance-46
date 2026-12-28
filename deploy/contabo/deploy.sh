@@ -13,6 +13,11 @@ fi
 
 repofinisher_compose=(docker compose --env-file "$repofinisher_compose_env" -f "${repofinisher_deploy_dir}/compose.yml")
 
+if command -v git >/dev/null 2>&1; then
+  GIT_SHA="$(git -C "${repofinisher_deploy_dir}/../.." rev-parse HEAD 2>/dev/null || true)"
+  export GIT_SHA
+fi
+
 # Do not print expanded Compose configuration: it contains runtime credentials.
 "${repofinisher_compose[@]}" config --quiet
 "${repofinisher_compose[@]}" build --pull

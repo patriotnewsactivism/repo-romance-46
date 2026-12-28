@@ -4,6 +4,7 @@ import { signOut } from '@/lib/auth';
 import { LayoutDashboard, LogOut, Menu, Settings } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { BRAND } from '@/lib/brand';
+import { BuildBadge } from '@/components/build-badge';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -60,6 +61,8 @@ export function AppHeader({ section, user, actions, onSignOut }: AppHeaderProps)
               </span>
             </>
           )}
+
+          <BuildBadge className="hidden font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground sm:inline" />
 
           {userLabel && (
             <div className="ml-2 hidden min-w-0 items-center gap-2 text-sm text-muted-foreground lg:flex">

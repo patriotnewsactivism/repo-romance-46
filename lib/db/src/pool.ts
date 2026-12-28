@@ -10,7 +10,7 @@ function createPool(): pg.Pool {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) {
     throw new Error(
-      "DATABASE_URL must be set. Point it at the Postgres service in docker-compose.base44.yml.",
+      "DATABASE_URL must be set. Point it at the self-hosted Postgres database used by the Contabo API and worker.",
     );
   }
   return new Pool({

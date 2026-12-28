@@ -14,6 +14,8 @@ import * as zod from 'zod';
  */
 export const HealthCheckResponse = zod.object({
   "status": zod.string(),
+  "version": zod.string().optional(),
+  "commit": zod.string().nullish(),
   "observability": zod.object({
   "sentry": zod.object({
   "enabled": zod.boolean(),

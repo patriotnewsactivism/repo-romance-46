@@ -76,7 +76,7 @@ The Settings UI stores:
 - exact model identifier,
 - configured/not-configured credential state.
 
-The credential itself is submitted to the persistent API and stored in Supabase Vault through service-role-only functions.
+The credential itself is submitted to the persistent API and stored encrypted in Postgres with `SECRET_ENCRYPTION_KEY`.
 
 The browser must never receive the decrypted API key after save.
 
@@ -180,13 +180,13 @@ Status endpoints may expose safe metadata such as:
 
 They must not expose key values.
 
-`GET /api/preferences/ai-status` is an authenticated API route on the persistent Railway API service. Production smoke verification deliberately calls it without a token and expects a JSON `401`; an HTML or `404` response is treated as a deployment/routing regression.
+`GET /api/preferences/ai-status` is an authenticated API route on the persistent Contabo API service. Production smoke verification deliberately calls it without a token and expects a JSON `401`; an HTML or `404` response is treated as a deployment/routing regression.
 
 ## Credential storage
 
-New AI BYOK credentials use Supabase Vault.
+New AI BYOK credentials are sealed with `SECRET_ENCRYPTION_KEY` and stored in Postgres.
 
-The application preference row stores an opaque `custom_ai_vault_secret_id`. Backend service-role functions store/read/delete the secret.
+The application preference row may still carry the historical `custom_ai_vault_secret_id` pointer. Backend code stores/reads/deletes the sealed secret on the user's credential row.
 
 The historical `custom_ai_key` field remains compatibility-only for legacy encrypted records; do not write new plaintext provider credentials there.
 
@@ -223,6 +223,6 @@ These are different failure modes and should become different operational-learni
 
 Older repository notes described Google/Gemini as a single hard platform default and referenced Vercel-hosted API behavior. Those notes are obsolete.
 
-The current architecture is provider-aware, BYOK-capable, hosted with a persistent API on Railway, and stores user AI credentials in Supabase Vault.
+The current architecture is provider-aware, BYOK-capable, hosted with a persistent API on Contabo, and stores user AI credentials encrypted in Postgres.
 
 Model-specific documentation files should defer to this document and `AGENTS.md` rather than preserve old hosting assumptions.

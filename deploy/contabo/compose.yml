@@ -9,6 +9,8 @@ x-runtime: &runtime
   build:
     context: ../..
     dockerfile: Dockerfile.apiserver
+    args:
+      GIT_SHA: ${GIT_SHA:-unknown}
   env_file: ${REPOFINISHER_ENV_FILE:-./runtime.env}
   environment: *environment
   init: true
@@ -25,14 +27,48 @@ x-runtime: &runtime
       max-file: '3'
 
 services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-repofinisher}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-repofinisher}
+      POSTGRES_DB: ${POSTGRES_DB:-repofinisher}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-repofinisher} -d ${POSTGRES_DB:-repofinisher}"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+
+  migrate:
+    <<: *runtime
+    command: [node, lib/db/migrate.mjs]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
   api:
     <<: *runtime
     environment:
       <<: *environment
       PORT: '8080'
+      GIT_SHA: ${GIT_SHA:-unknown}
     ports:
       - 127.0.0.1:8080:8080
     expose: ['8080']
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     stop_grace_period: 30s
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:8080/api/healthz').then(async r=>{if(!r.ok||(await r.json()).status!=='ok')process.exit(1)}).catch(()=>process.exit(1))"]
@@ -46,7 +82,13 @@ services:
     command: [node, artifacts/api-server/dist/persistent-worker.mjs]
     environment:
       <<: *environment
+      GIT_SHA: ${GIT_SHA:-unknown}
       REPOFINISHER_WORKER_HEALTH_FILE: /tmp/repofinisher-worker-heartbeat
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     stop_grace_period: 5m
     healthcheck:
       test: [CMD, node, -e, "const fs=require('node:fs');try{const t=Number(fs.readFileSync('/tmp/repofinisher-worker-heartbeat','utf8'));if(!Number.isFinite(t)||Date.now()-t>60000)process.exit(1)}catch{process.exit(1)}"]
@@ -79,3 +121,4 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+  postgres_data:

@@ -8,4 +8,4 @@ Current provider/model behavior is documented in [`AI_PROVIDERS.md`](AI_PROVIDER
 
 Current repository-wide operating rules are in [`../AGENTS.md`](../AGENTS.md).
 
-Current production hosting is Netlify frontend + Render persistent API + Supabase auth/database/Vault. Vercel is not an approved RepoFinisher deployment target.
+Current production hosting is Vercel frontend + Contabo persistent API/worker + Postgres auth/database.

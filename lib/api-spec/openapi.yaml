@@ -564,6 +564,10 @@ components:
       properties:
         status:
           type: string
+        version:
+          type: string
+        commit:
+          type: ["string", "null"]
         observability:
           type: object
           required: [sentry]

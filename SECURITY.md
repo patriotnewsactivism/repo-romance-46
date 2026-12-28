@@ -1,6 +1,6 @@
 # Security Policy
 
-RepoFinisher's production security model is built around Vercel, Contabo, Supabase, and GitHub.
+RepoFinisher's production security model is built around Vercel, Contabo, Postgres, and GitHub.
 
 ## Secret placement
 
@@ -8,33 +8,32 @@ RepoFinisher's production security model is built around Vercel, Contabo, Supaba
 
 Only browser-safe values may be exposed through `VITE_*`:
 
-- `VITE_SUPABASE_URL`
-- `VITE_SUPABASE_ANON_KEY` / publishable key
 - `VITE_API_BASE_URL`
 - browser-safe Sentry DSN/environment values
 
-Never expose trusted backend keys, provider API keys, GitHub access tokens, signing secrets, or encryption keys through Vercel client variables.
+Never expose trusted backend keys, database URLs, provider API keys, GitHub access tokens, signing secrets, or encryption keys through Vercel client variables.
 
 ### Contabo
 
 Trusted server-only values belong on the Contabo API/worker services:
 
-- `SUPABASE_SECRET_KEY` or `SUPABASE_SERVICE_ROLE_KEY`
+- `DATABASE_URL`
 - `PLAN_SIGNING_SECRET`
 - `SECRET_ENCRYPTION_KEY`
+- `GITHUB_OAUTH_CLIENT_ID` / `GITHUB_OAUTH_CLIENT_SECRET`
 - server-side AI provider keys when platform-managed
 - server-side Sentry credentials
 - research provider keys such as `TAVILY_API_KEY`
 
 The API and worker may share the same trusted secrets when they require the same server-side capabilities.
 
-### Supabase
+### Postgres
 
-Supabase remains authoritative for authentication, RLS, durable execution state, and Vault-backed user credentials.
+Postgres remains authoritative for authentication, durable execution state, and encrypted user credentials.
 
-GitHub OAuth Client ID/Secret are configured under Supabase Authentication → Sign In / Providers → GitHub.
+GitHub OAuth Client ID/Secret are configured on the Contabo API, not in Vercel.
 
-Normal browser users must never receive service-role access or decrypted Vault credentials.
+Normal browser users must never receive database credentials or decrypted provider secrets.
 
 ## GitHub credentials
 
@@ -63,4 +62,4 @@ The production API should accept `https://portfolio.donmatthews.live` and explic
 
 ## Legacy infrastructure
 
-Cloud Run, Google Secret Manager bindings for this project, and Cloud Run Jobs are retired deployment infrastructure. Historical files may remain for audit/migration context, but they are not the active security boundary.
+Cloud Run, Google Secret Manager bindings for this project, Cloud Run Jobs, Netlify, Render, and the former Supabase Auth/Vault runtime are retired deployment infrastructure. Historical files may remain for audit/migration context, but they are not the active security boundary.
